@@ -18,6 +18,23 @@ BNSPMAP_CONFIG_DIR=/path/ke/config php -S 127.0.0.1:8000
 Lalu buka <http://127.0.0.1:8000>.
 Peta dasar (OpenStreetMap) dan font memerlukan koneksi internet.
 
+## Skema dan asesor
+
+- **Filter skema** (panel kiri, "Skema sertifikasi"): ketik kata kunci, mis. *bahasa jepang* atau *operator alat berat*.
+  Peta, angka, grafik, dan tabel hanya menampilkan LSP yang punya skema berisi semua kata kunci; saran nama skema
+  muncul di bawah kotak isian, dan skema yang cocok tampil di bawah nama LSP pada tabel.
+- **Detail LSP**: daftar lengkap skema (dengan jumlah unit kompetensi) dan daftar asesor (nama, no. registrasi, domisili),
+  masing-masing bisa disaring bila panjang.
+- **Cari asesor** (tombol di header): cari berdasarkan nama, nomor registrasi (MET.…), atau kota domisili; hasilnya
+  menunjukkan di LSP mana saja asesor itu terdaftar, dan LSP bisa langsung dibuka.
+- **Ekspor Excel** menambah kolom Jml Asesor dan Skema, serta sheet *Skema* (satu baris per skema per LSP).
+
+Sumber: tabel *Data Skema* di halaman detail LSP dan endpoint `/lsp/{id}/asesors` yang dipakai halaman tersebut.
+Daftar skema disimpan di data LSP (`skema: [[nama, jumlah unit], …]`); data asesor disimpan terpisah di
+`../bnspmap-config/crawler/data/asesor-data.json` dan hanya disajikan oleh `asesor-api.php` kepada pengguna yang sudah
+masuk (data asesor tidak disimpan di repo). Keduanya terisi setelah crawl; LSP yang belum dicrawl menampilkan
+keterangan "belum diambil".
+
 ## Login
 
 Dashboard hanya bisa dibuka setelah masuk lewat `login.php` (sesi PHP). File data `js/lsp-data.js` diblokir dari akses langsung
@@ -54,7 +71,8 @@ tampilan mobile (panel filter jadi laci), dan mode gelap mengikuti pengaturan si
 ```
 index.php         halaman dashboard (wajib login)
 login.php         halaman masuk; logout.php keluar; auth.php logika sesi
-data.php          menyajikan js/lsp-data.js hanya untuk pengguna yang sudah masuk
+data.php          menyajikan data LSP (gzip) hanya untuk pengguna yang sudah masuk
+asesor-api.php    daftar asesor per LSP dan pencarian asesor (wajib login)
 css/style.css     gaya (token warna terang/gelap, responsif)
 js/lsp-data.js    data LSP hasil unduhan (dibuat otomatis)
 js/app.js         filter, peta, grafik, tabel, export

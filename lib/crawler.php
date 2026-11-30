@@ -255,6 +255,25 @@ final class Crawler
                 }
             }
         }
+        // daftar skema: <td>Nama skema</td><td><span onclick="fetchDataUnitSkema('…', 'ID')">JUMLAH_UNIT</span>
+        $sk = strpos($html, 'id="skema"');
+        if ($sk !== false) {
+            $end = strpos($html, '</table>', $sk);
+            $seg = substr($html, $sk, $end === false ? 400000 : $end - $sk);
+            $d['skema'] = [];   // "Data tidak ditemukan" = memang tanpa skema
+            if (preg_match_all('/<tr[^>]*>\s*<td[^>]*>\s*\d+\s*<\/td>\s*<td[^>]*>(.*?)<\/td>\s*<td[^>]*>(.*?)<\/td>/s', $seg, $mm, PREG_SET_ORDER)) {
+                foreach ($mm as $row) {
+                    $name = self::clean($row[1]);
+                    if ($name === '') continue;
+                    $units = preg_match('/>\s*(\d+)\s*</', $row[2], $u) ? (int) $u[1] : null;
+                    $d['skema'][] = [$name, $units];
+                }
+            }
+            $d['jmlSkema'] = count($d['skema']);
+        }
+        if (preg_match('#/lsp/(\d+)/asesors#', $html, $m)) {
+            $d['sisfoId'] = (int) $m[1];
+        }
         // email dilindungi Cloudflare: data-cfemail = kunci XOR + isi
         $e = strpos($html, 'Email');
         if ($e !== false && preg_match('/data-cfemail="([0-9a-f]+)"/', substr($html, $e, 2000), $m)) {
@@ -310,29 +329,29 @@ final class Crawler
     /**
      * @return array{rows: array, meta: array, stats: array}
      */
-    public function run(array $scope, array $baseRows): array
+    public function run(array $scope, array $baseRows, array $baseAsesor = []): array
     {
         $t0 = time();
         $this->stats = ['cakupan' => scope_label($scope), 'baru' => 0, 'diperbarui' => 0, 'tetap' => 0, 'dihapus' => 0,
-                        'detailGagal' => 0, 'geocode' => 0];
+                        'detailGagal' => 0, 'geocode' => 0, 'asesorGagal' => 0];
         $base = [];
         foreach ($baseRows as $r) $base[$r['slug']] = $r;
 
         // 1. titik peta + halaman daftar
-        $this->progress('Langkah 1/5 · Mengambil titik peta BNSP', 0, 1);
-        $mapRaw = $this->fetchMany(['map' => self::BASE . '/lsp-map'], 'Langkah 1/5 · Mengambil titik peta BNSP')['map'] ?? null;
+        $this->progress('Langkah 1/6 · Mengambil titik peta BNSP', 0, 1);
+        $mapRaw = $this->fetchMany(['map' => self::BASE . '/lsp-map'], 'Langkah 1/6 · Mengambil titik peta BNSP')['map'] ?? null;
         $mapd = $mapRaw ? (json_decode($mapRaw, true)['data'] ?? []) : [];
         $this->log('Titik peta BNSP: ' . count($mapd));
         if (!$mapd) $this->log('PERINGATAN: data titik peta kosong, titik lama dipertahankan bila ada.');
 
-        $first = $this->fetchMany(['1' => self::BASE . '/lsp?hal=1'], 'Langkah 2/5 · Membaca daftar LSP')['1'] ?? null;
+        $first = $this->fetchMany(['1' => self::BASE . '/lsp?hal=1'], 'Langkah 2/6 · Membaca daftar LSP')['1'] ?? null;
         if (!$first) throw new \RuntimeException('Halaman daftar LSP bnsp.go.id tidak bisa diakses.');
         $pages = self::pageCount($first);
         if ($pages < 1) throw new \RuntimeException('Jumlah halaman daftar LSP tidak terbaca (struktur situs BNSP mungkin berubah).');
         $urls = [];
         for ($p = 2; $p <= $pages; $p++) $urls[(string) $p] = self::BASE . "/lsp?hal=$p";
         $nf = [];
-        $htmls = ['1' => $first] + $this->fetchMany($urls, "Langkah 2/5 · Membaca daftar LSP ($pages halaman)", $nf,
+        $htmls = ['1' => $first] + $this->fetchMany($urls, "Langkah 2/6 · Membaca daftar LSP ($pages halaman)", $nf,
             function (string $h): bool { return strpos($h, 'Halaman') !== false; });
         $cards = [];
         $failedPages = 0;
@@ -360,10 +379,36 @@ final class Crawler
         $durls = [];
         foreach ($targets as $slug) $durls[$slug] = self::BASE . '/lsp/' . rawurlencode(html_entity_decode($slug, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $notFound = [];
-        $details = $this->fetchMany($durls, 'Langkah 3/5 · Mengambil detail LSP', $notFound,
+        $details = $this->fetchMany($durls, 'Langkah 3/6 · Mengambil detail LSP', $notFound,
             function (string $h): bool { return strpos($h, 'Profile LSP') !== false; });
         $notFoundSet = array_flip(array_map('strval', $notFound));
         if ($notFound) $this->log('Halaman detail 404 di bnsp.go.id: ' . count($notFound));
+
+        // 3b. asesor per LSP (endpoint JSON yang dipakai halaman detail BNSP)
+        $aurls = [];
+        foreach ($targets as $slug) {
+            $h = $details[$slug] ?? null;
+            if ($h !== null && preg_match('#/lsp/(\d+)/asesors#', $h, $m)) {
+                $aurls[$slug] = self::BASE . '/lsp/' . $m[1] . '/asesors';
+            }
+        }
+        $anf = [];
+        $araw = $aurls ? $this->fetchMany($aurls, 'Langkah 4/6 · Mengambil data asesor', $anf,
+            function (string $b): bool { $j = json_decode($b, true); return is_array($j) && isset($j['asesors']) && is_array($j['asesors']); }) : [];
+        $asesor = $baseAsesor;
+        foreach ($aurls as $slug => $u) {
+            $b = $araw[$slug] ?? null;
+            if ($b === null) {
+                $this->stats['asesorGagal']++;
+                continue;   // gagal: pertahankan daftar lama (bila ada)
+            }
+            $list = [];
+            foreach (json_decode($b, true)['asesors'] as $a) {
+                $list[] = [trim((string) ($a['nama'] ?? '')), trim((string) ($a['noreg'] ?? '')), trim((string) ($a['alamat'] ?? ''))];
+            }
+            $asesor[$slug] = $list;
+        }
+        $this->log('Data asesor: ' . count($aurls) . ' LSP diminta, ' . $this->stats['asesorGagal'] . ' gagal');
 
         // 3. indeks peta
         $idx = [];
@@ -386,7 +431,7 @@ final class Crawler
                 continue;
             }
             $n++;
-            if ($n % 25 === 0) { $this->progress('Langkah 4/5 · Menentukan wilayah', $n, count($targets)); $this->checkCancel(); }
+            if ($n % 25 === 0) { $this->progress('Langkah 5/6 · Menentukan wilayah', $n, count($targets)); $this->checkCancel(); }
             $html = $details[$slug] ?? null;
             if ($html !== null && !isset(self::parseDetail($html)['nama'])) {
                 $html = null;
@@ -398,6 +443,7 @@ final class Crawler
             }
             $d = $html !== null ? self::parseDetail($html) : [];
             $rec = $this->buildRecord($c, $d, $html !== null, $idx, $old, $needGeo);
+            $rec['jmlAsesor'] = isset($asesor[$slug]) ? count($asesor[$slug]) : ($old['jmlAsesor'] ?? null);
             $rec['diperbarui'] = $today;
             if ($old === null) $this->stats['baru']++;
             elseif (self::changed($old, $rec)) $this->stats['diperbarui']++;
@@ -410,6 +456,7 @@ final class Crawler
             if (isset($cards[$slug])) continue;
             if ($listComplete && $inScope($old)) {
                 $this->stats['dihapus']++;
+                unset($asesor[$slug]);
                 $this->log('Dihapus (tidak ada lagi di BNSP): ' . $old['nama']);
             } else {
                 $rows[$slug] = $old;
@@ -426,7 +473,7 @@ final class Crawler
             foreach ($uniq as $key => $q) {
                 $res[$key] = $this->centroid(...$q);
                 $k++;
-                $this->progress('Langkah 5/5 · Mencari titik lokasi (Nominatim)', $k, count($uniq));
+                $this->progress('Langkah 6/6 · Mencari titik lokasi (Nominatim)', $k, count($uniq));
                 $this->checkCancel();
             }
             $this->stats['geocode'] = count($uniq);
@@ -442,12 +489,15 @@ final class Crawler
         unset($r);
         $this->stats['total'] = count($rows);
         $this->stats['durasiDetik'] = time() - $t0;
-        return ['rows' => $rows, 'stats' => $this->stats];
+        $keep = [];
+        foreach ($rows as $r) if (isset($asesor[$r['slug']])) $keep[$r['slug']] = $asesor[$r['slug']];
+        $this->stats['asesorTotal'] = array_sum(array_map('count', $keep));
+        return ['rows' => $rows, 'stats' => $this->stats, 'asesor' => $keep];
     }
 
     private static function changed(array $a, array $b): bool
     {
-        foreach (['nama', 'jenis', 'noLisensi', 'sk', 'tglBerakhir', 'statusResmi', 'alamat', 'telepon', 'email', 'web', 'jmlSkema',
+        foreach (['nama', 'jenis', 'noLisensi', 'sk', 'tglBerakhir', 'statusResmi', 'alamat', 'telepon', 'email', 'web', 'jmlSkema', 'skema', 'jmlAsesor',
                   'provinsi', 'kabkota', 'kecamatan', 'lat', 'lng'] as $k) {
             $x = $a[$k] ?? null;
             $y = $b[$k] ?? null;
@@ -493,6 +543,7 @@ final class Crawler
             'alamat' => $d['alamat'] ?? '', 'telepon' => ($d['hp'] ?? '') !== '' ? $d['hp'] : ($d['telp'] ?? ''),
             'email' => $hasDetail ? ($d['emailDecoded'] ?? '') : '', 'web' => in_array($web, ['-', '0'], true) ? '' : $web,
             'jmlSkema' => $d['jmlSkema'] ?? null,
+            'skema' => $d['skema'] ?? [],
         ];
 
         // titik peta BNSP
@@ -561,7 +612,7 @@ final class Crawler
 }
 
 /** Tulis data hasil crawl sebagai file JS yang dibaca dashboard (atomik, dengan cadangan versi sebelumnya). */
-function write_dataset(array $rows, array $meta): string
+function write_dataset(array $rows, array $meta, ?array $asesor = null): string
 {
     $dir = crawler_dir('data');
     $file = "$dir/lsp-data.js";
@@ -576,5 +627,15 @@ function write_dataset(array $rows, array $meta): string
         copy($file, "$dir/lsp-data.prev.js");
     }
     rename($tmp, $file);
+    file_put_contents("$file.gz.tmp", gzencode($js, 6));
+    rename("$file.gz.tmp", "$file.gz");
+    if ($asesor !== null) {   // { "lsp": {slug: nama}, "asesor": {slug: [[nama, noreg, domisili], …]} }
+        $names = [];
+        foreach ($rows as $r) $names[$r['slug']] = $r['nama'];
+        $af = "$dir/asesor-data.json";
+        if (is_file($af)) copy($af, "$dir/asesor-data.prev.json");
+        file_put_contents("$af.tmp", json_encode(['lsp' => $names, 'asesor' => $asesor], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        rename("$af.tmp", $af);
+    }
     return $file;
 }

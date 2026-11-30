@@ -19,7 +19,7 @@ $csrf = csrf_token();
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.css">
-<link rel="stylesheet" href="css/style.css?v=20261125c">
+<link rel="stylesheet" href="css/style.css?v=20261130b">
 </head>
 <body>
 <header class="topbar">
@@ -38,16 +38,20 @@ $csrf = csrf_token();
     </div>
     <span class="demo-badge" id="srcBadge" title="Data diambil dari bnsp.go.id/lsp">Sumber: bnsp.go.id</span>
     <div class="actions">
-      <button class="btn btn-ghost" id="btnXlsx">
+      <button class="btn btn-ghost" id="btnXlsx" title="Export Excel">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M14 3v6h6M8.5 12.5l4 5M12.5 12.5l-4 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         <span>Export Excel</span>
       </button>
-      <button class="btn btn-primary" id="btnPdf">
+      <button class="btn btn-primary" id="btnPdf" title="Export PDF">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>Export PDF</span>
       </button>
+      <button class="btn btn-ghost" id="btnAsesor" type="button" aria-haspopup="dialog" title="Cari asesor">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18" cy="15" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20.2 17.2L22 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span>Cari asesor</span>
+      </button>
       <?php if (is_admin($user)): ?>
-      <a class="btn btn-ghost" href="crawl.php" title="Crawl ulang data dari bnsp.go.id">
+      <a class="btn btn-ghost" href="crawl.php" title="Update data (crawl ulang dari bnsp.go.id)">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 12a8 8 0 11-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>Update data</span>
       </a>
@@ -86,6 +90,16 @@ $csrf = csrf_token();
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <input id="fSearch" type="search" placeholder="Nama, no. lisensi, alamat…" autocomplete="off">
       </div>
+    </div>
+
+    <div class="fgroup">
+      <label class="flabel" for="fSkema">Skema sertifikasi</label>
+      <div class="search">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        <input id="fSkema" type="search" placeholder="mis. bahasa jepang, operator alat berat" autocomplete="off" aria-describedby="skemaHint">
+      </div>
+      <ul class="sk-suggest" id="skemaSuggest" aria-label="Saran skema"></ul>
+      <p class="hint" id="skemaHint"></p>
     </div>
 
     <div class="fgroup">
@@ -175,6 +189,7 @@ $csrf = csrf_token();
             <th data-k="nama">Nama LSP</th>
             <th data-k="jenis">Jenis</th>
             <th data-k="jmlSkema">Skema</th>
+            <th data-k="jmlAsesor">Asesor</th>
             <th data-k="kabkota">Kab/Kota</th>
             <th data-k="provinsi">Provinsi</th>
             <th data-k="tglBerakhir">Berlaku s.d.</th>
@@ -203,6 +218,22 @@ $csrf = csrf_token();
   <div class="drawer-body" id="drawerBody"></div>
 </aside>
 
+<!-- Cari asesor -->
+<div class="modal" id="asesorModal" hidden>
+  <div class="modal-backdrop" data-close></div>
+  <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="asTitle">
+    <div class="modal-head">
+      <div><h2 id="asTitle">Cari asesor</h2><p class="card-sub" id="asSummary">Nama, no. registrasi (MET.…), atau domisili</p></div>
+      <button class="icon-btn" data-close aria-label="Tutup pencarian asesor">✕</button>
+    </div>
+    <div class="search modal-search">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="asQuery" type="search" placeholder="mis. Budi, MET.000.002041, Surabaya" autocomplete="off">
+    </div>
+    <div class="modal-body" id="asResults" aria-live="polite"></div>
+  </section>
+</div>
+
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="vendor/leaflet.js"></script>
@@ -212,6 +243,6 @@ $csrf = csrf_token();
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
 <script src="data.php?v=<?= filemtime(live_data_file()) ?>"></script>
-<script src="js/app.js?v=20261125c"></script>
+<script src="js/app.js?v=20261130"></script>
 </body>
 </html>

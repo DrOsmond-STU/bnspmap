@@ -101,17 +101,19 @@ function run_job(array $job): void
         $source = live_data_file();
         [$oldMeta, $baseRows] = load_dataset($source);
         $log('Data dasar: ' . count($baseRows) . " LSP dari $source");
+        $baseAsesor = read_json(crawler_dir('data') . '/asesor-data.json', [])['asesor'] ?? [];
+        $log('Data asesor dasar: ' . count($baseAsesor) . ' LSP');
         $crawler = new Crawler($log, $progress, $cancelled);
-        $res = $crawler->run($job['scope'], $baseRows);
+        $res = $crawler->run($job['scope'], $baseRows, $baseAsesor);
         $progress('Menyimpan data', 1, 1);
         $meta = [
             'sumber' => 'https://bnsp.go.id/lsp', 'diambil' => date('Y-m-d'), 'jumlah' => count($res['rows']),
             'crawlTerakhir' => ['cakupan' => $label, 'waktu' => date('c')],
         ];
-        $file = write_dataset($res['rows'], $meta);
+        $file = write_dataset($res['rows'], $meta, $res['asesor']);
         $s = $res['stats'];
-        $log(sprintf('Selesai: %d LSP total, %d baru, %d diperbarui, %d tetap, %d dihapus, %d detail gagal, %d geocoding. Disimpan ke %s',
-            $s['total'], $s['baru'], $s['diperbarui'], $s['tetap'], $s['dihapus'], $s['detailGagal'], $s['geocode'], $file));
+        $log(sprintf('Selesai: %d LSP total, %d baru, %d diperbarui, %d tetap, %d dihapus, %d detail gagal, %d geocoding, %d asesor (%d gagal). Disimpan ke %s',
+            $s['total'], $s['baru'], $s['diperbarui'], $s['tetap'], $s['dihapus'], $s['detailGagal'], $s['geocode'], $s['asesorTotal'], $s['asesorGagal'], $file));
         $entry += ['finishedAt' => time(), 'result' => 'berhasil', 'stats' => $s, 'message' => ''];
     } catch (CrawlCancelled $e) {
         $log('Dibatalkan. Data tidak diubah.');

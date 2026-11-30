@@ -45,7 +45,25 @@
     }
     if (/tidak aktif/i.test(d.statusResmi || "")) d.status = "habis";
     d._search = `${d.nama} ${d.noLisensi} ${d.alamat} ${d.kecamatan} ${d.kabkota} ${d.provinsi}`.toLowerCase();
+    d.skema = Array.isArray(d.skema) ? d.skema : null;   // null = belum diambil crawler
+    d._sk = d.skema ? d.skema.map((x) => String(x[0]).toLowerCase()) : [];
   });
+  // indeks nama skema unik -> jumlah LSP (untuk saran pencarian)
+  const SKEMA_INDEX = (() => {
+    const m = new Map();
+    DATA.forEach((d) => {
+      const seen = new Set();
+      (d.skema || []).forEach(([name]) => {
+        const k = String(name).toLowerCase().replace(/\s+/g, " ").trim();
+        if (seen.has(k)) return; seen.add(k);
+        const e = m.get(k); if (e) e.n++; else m.set(k, { name: String(name).replace(/\s+/g, " ").trim(), n: 1 });
+      });
+    });
+    return [...m.entries()].map(([k, v]) => ({ k, name: v.name, n: v.n }));
+  })();
+  const SKEMA_READY = DATA.some((d) => d.skema !== null);
+  const skTokens = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
+  const skemaHits = (d, toks) => d._sk.reduce((acc, nm, i) => (toks.every((t) => nm.includes(t)) ? (acc.push(i), acc) : acc), []);
 
   const provToPulau = {};
   DATA.forEach((d) => (provToPulau[d.provinsi] = d.pulau));
@@ -53,7 +71,7 @@
 
   // ---------------- state ----------------
   const initial = () => ({
-    q: "", pulau: "", provinsi: "", kabkota: "", kecamatan: "",
+    q: "", skema: "", pulau: "", provinsi: "", kabkota: "", kecamatan: "",
     jenis: new Set(["P1", "P2", "P3"]),
     status: new Set(["aktif", "segera", "habis"]),
     from: "", to: "", preset: "",
@@ -63,6 +81,7 @@
 
   function matches(d, skip) {
     if (skip !== "q" && S.q && !d._search.includes(S.q)) return false;
+    if (skip !== "skema" && S.skema && !skemaHits(d, skTokens(S.skema)).length) return false;
     if (skip !== "pulau" && S.pulau && d.pulau !== S.pulau) return false;
     if (skip !== "provinsi" && S.provinsi && d.provinsi !== S.provinsi) return false;
     if (skip !== "provinsi" && S.kabkota && d.kabkota !== S.kabkota) return false;
@@ -155,6 +174,7 @@
   function buildChips() {
     const chips = [];
     if (S.q) chips.push(["q", `Cari: "${S.q}"`]);
+    if (S.skema) chips.push(["skema", `Skema: "${S.skema}"`]);
     if (S.pulau) chips.push(["pulau", `Pulau: ${S.pulau}`]);
     if (S.provinsi) chips.push(["provinsi", `Provinsi: ${S.provinsi}`]);
     if (S.kabkota) chips.push(["kabkota", S.kabkota]);
@@ -166,6 +186,7 @@
   }
   function clearChip(k) {
     if (k === "q") { S.q = ""; $("#fSearch").value = ""; }
+    else if (k === "skema") { S.skema = ""; $("#fSkema").value = ""; }
     else if (k === "pulau") { S.pulau = ""; S.provinsi = S.kabkota = S.kecamatan = ""; }
     else if (k === "provinsi") { S.provinsi = S.kabkota = S.kecamatan = ""; }
     else if (k === "kabkota") { S.kabkota = S.kecamatan = ""; }
@@ -338,6 +359,12 @@
       return (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "id")) * sortDir;
     });
   }
+  function skemaMatchNote(d) {
+    if (!S.skema) return "";
+    const hits = skemaHits(d, skTokens(S.skema));
+    if (!hits.length) return "";
+    return `<small class="sk-match">Skema: ${esc(d.skema[hits[0]][0])}${hits.length > 1 ? ` (+${hits.length - 1})` : ""}</small>`;
+  }
   function buildTable(rows) {
     const size = +$("#pageSize").value;
     const pages = Math.max(1, Math.ceil(rows.length / size));
@@ -347,14 +374,15 @@
     $("#table tbody").innerHTML = slice.length ? slice.map((d) => `
       <tr data-id="${d.id}" tabindex="0">
         <td class="mono">${esc(d.noLisensi)}</td>
-        <td class="nm">${esc(d.nama)}</td>
+        <td class="nm">${esc(d.nama)}${skemaMatchNote(d)}</td>
         <td><span class="jbadge ${d.jenis}">${d.jenis}</span></td>
         <td class="mono">${d.jmlSkema != null ? d.jmlSkema : "–"}</td>
+        <td class="mono">${d.jmlAsesor != null ? d.jmlAsesor : "–"}</td>
         <td class="loc">${esc(d.kabkota)}${d.kecamatan !== UNKNOWN ? `<small>Kec. ${esc(d.kecamatan)}</small>` : ""}</td>
         <td>${esc(d.provinsi)}</td>
         <td class="mono">${d.tglBerakhir ? fmtDate(d.tglBerakhir) : "–"}</td>
         <td>${statusPill(d)}<div class="mono" style="font-size:11.5px;margin-top:2px">${sisaText(d)}</div></td>
-      </tr>`).join("") : `<tr><td colspan="8" class="empty">Tidak ada LSP yang cocok. Coba longgarkan filter atau klik “Atur ulang”.</td></tr>`;
+      </tr>`).join("") : `<tr><td colspan="9" class="empty">Tidak ada LSP yang cocok. Coba longgarkan filter atau klik “Atur ulang”.</td></tr>`;
     document.querySelectorAll("#table th").forEach((th) => th.setAttribute("aria-sort", th.dataset.k === sortKey ? (sortDir > 0 ? "ascending" : "descending") : "none"));
     $("#tableSub").textContent = `${nf.format(rows.length)} LSP sesuai filter`;
     // pager
@@ -382,7 +410,6 @@
         <div class="dates"><span>Berlaku s.d. ${d.tglBerakhir ? fmtDate(d.tglBerakhir) : "–"}</span><span>Status di BNSP: ${esc(d.statusResmi || "–")}</span></div>
       </div>
       <dl class="dl">
-        ${row("Jumlah skema", d.jmlSkema != null ? String(d.jmlSkema) : "")}
         ${row("Alamat", esc(d.alamat || "Belum terdaftar"))}
         ${row("Kecamatan", esc(d.kecamatan))}
         ${row("Kab/Kota", esc(d.kabkota))}
@@ -394,13 +421,97 @@
         ${row("Data diambil", d.diperbarui ? fmtDate(d.diperbarui) : (META.diambil ? fmtDate(META.diambil) : ""))}
         ${d.jenisPerkiraan ? row("Catatan", "Halaman detail LSP ini tidak dapat dibuka di bnsp.go.id, jadi jenis LSP diperkirakan dari namanya.") : ""}
       </dl>
+      ${skemaSection(d)}
+      <section class="dsec" id="dAsesor"><h3>Asesor <span class="cnt">${d.jmlAsesor != null ? nf.format(d.jmlAsesor) : ""}</span></h3><p class="muted-s">Memuat daftar asesor…</p></section>
       <a class="btn btn-ghost" style="justify-content:center;text-decoration:none" href="https://bnsp.go.id/lsp/${encodeURIComponent(d.slug)}" target="_blank" rel="noopener">Lihat di bnsp.go.id ↗</a>
       ${d.lat != null ? `<button class="btn btn-ghost" id="btnShowOnMap" style="justify-content:center">Tampilkan di peta</button>` : ""}`;
     if ($("#btnShowOnMap")) $("#btnShowOnMap").onclick = () => { closeDetail(); focusMarker(d.id); };
+    wireListFilter($("#dSkema"));
+    loadAsesor(d);
     $("#drawer").classList.add("open");
     $("#drawer").setAttribute("aria-hidden", "false");
     if (fly && window.innerWidth > 900) focusMarker(d.id, false);
   }
+  // daftar panjang di panel detail: filter lokal + "tampilkan semua"
+  const LIST_LIMIT = 12;
+  function listHtml(items, render, opts = {}) {
+    if (!items.length) return `<p class="muted-s">${opts.empty || "Tidak ada data."}</p>`;
+    const filter = items.length > LIST_LIMIT ? `<input class="lf-input" type="search" placeholder="${opts.placeholder || "Saring…"}" aria-label="${opts.placeholder || "Saring daftar"}">` : "";
+    return `${filter}<ol class="dlist">${items.map((it, i) => `<li${i >= LIST_LIMIT ? " hidden" : ""} data-txt="${esc(String(opts.text(it)).toLowerCase())}">${render(it)}</li>`).join("")}</ol>
+      ${items.length > LIST_LIMIT ? `<button type="button" class="link-btn lf-more">Tampilkan semua (${nf.format(items.length)})</button>` : ""}`;
+  }
+  function wireListFilter(sec) {
+    if (!sec) return;
+    const input = $(".lf-input", sec), more = $(".lf-more", sec), lis = [...sec.querySelectorAll(".dlist li")];
+    const apply = (all) => {
+      const q = input ? input.value.trim().toLowerCase() : "";
+      let shown = 0;
+      lis.forEach((li) => { const ok = !q || li.dataset.txt.includes(q); li.hidden = !ok || (!all && !q && shown >= LIST_LIMIT); if (ok && !li.hidden) shown++; });
+      if (more) more.hidden = all || !!q;
+    };
+    if (input) input.addEventListener("input", () => apply(false));
+    if (more) more.addEventListener("click", () => apply(true));
+  }
+  function skemaSection(d) {
+    const head = `<h3>Skema sertifikasi <span class="cnt">${d.skema ? nf.format(d.skema.length) : (d.jmlSkema != null ? nf.format(d.jmlSkema) : "")}</span></h3>`;
+    if (!d.skema) return `<section class="dsec" id="dSkema">${head}<p class="muted-s">Daftar skema belum diambil untuk LSP ini. Jalankan crawl di halaman Update data.</p></section>`;
+    const toks = skTokens(S.skema), hits = new Set(S.skema ? skemaHits(d, toks) : []);
+    const items = d.skema.map((x, i) => ({ name: x[0], units: x[1], hit: hits.has(i) })).sort((a, b) => b.hit - a.hit);
+    return `<section class="dsec" id="dSkema">${head}${listHtml(items,
+      (x) => `<span class="sk-name${x.hit ? " hit" : ""}">${esc(x.name)}</span>${x.units != null ? `<span class="sk-unit">${x.units} unit</span>` : ""}`,
+      { text: (x) => x.name, placeholder: "Saring skema…", empty: "LSP ini belum memiliki skema di bnsp.go.id." })}</section>`;
+  }
+  let asesorReq = 0;
+  async function loadAsesor(d) {
+    const sec = $("#dAsesor"), my = ++asesorReq;
+    try {
+      const r = await fetch(`asesor-api.php?lsp=${encodeURIComponent(d.slug)}`, { credentials: "same-origin" });
+      if (r.status === 401) { location.href = "login.php"; return; }
+      const j = await r.json();
+      if (my !== asesorReq || !sec.isConnected) return;
+      const head = `<h3>Asesor <span class="cnt">${j.crawled ? nf.format(j.asesor.length) : ""}</span></h3>`;
+      if (!j.available || !j.crawled) { sec.innerHTML = `${head}<p class="muted-s">${esc(j.message || "Daftar asesor belum diambil untuk LSP ini. Jalankan crawl di halaman Update data.")}</p>`; return; }
+      sec.innerHTML = head + listHtml(j.asesor,
+        (a) => `<span class="as-name">${esc(a[0])}</span><span class="as-meta">${esc(a[1])}${a[2] ? " · " + esc(a[2]) : ""}</span>`,
+        { text: (a) => a.join(" "), placeholder: "Saring asesor…", empty: "Belum ada asesor terdaftar di bnsp.go.id." });
+      wireListFilter(sec);
+    } catch (e) {
+      if (sec.isConnected) sec.innerHTML = `<h3>Asesor</h3><p class="muted-s">Gagal memuat daftar asesor. Coba buka ulang panel ini.</p>`;
+    }
+  }
+
+  // ---------------- cari asesor ----------------
+  let asT, asReq = 0;
+  function openAsesorModal() {
+    $("#asesorModal").hidden = false;
+    document.body.classList.add("modal-open");
+    setTimeout(() => $("#asQuery").focus(), 30);
+    if (!$("#asResults").innerHTML) searchAsesor("");
+  }
+  function closeAsesorModal() { $("#asesorModal").hidden = true; document.body.classList.remove("modal-open"); }
+  async function searchAsesor(q) {
+    const my = ++asReq, box = $("#asResults");
+    if (q.trim().length >= 3) box.innerHTML = `<p class="muted-s">Mencari…</p>`;
+    try {
+      const r = await fetch(`asesor-api.php?q=${encodeURIComponent(q)}`, { credentials: "same-origin" });
+      if (r.status === 401) { location.href = "login.php"; return; }
+      const j = await r.json();
+      if (my !== asReq) return;
+      if (!j.available) { box.innerHTML = `<p class="muted-s">${esc(j.message)}</p>`; return; }
+      if (j.summary) {
+        $("#asSummary").textContent = `${nf.format(j.summary.asesor)} asesor di ${nf.format(j.summary.lsp)} LSP · data ${fmtDate(j.updated)}`;
+        box.innerHTML = q.trim() ? `<p class="muted-s">Ketik minimal 3 huruf.</p>` : `<p class="muted-s">Ketik nama asesor, nomor registrasi (MET.…), atau kota domisili.</p>`;
+        return;
+      }
+      if (!j.results.length) { box.innerHTML = `<p class="muted-s">Tidak ada asesor yang cocok dengan “${esc(q)}”.</p>`; return; }
+      box.innerHTML = `<p class="as-count">${nf.format(j.total)} asesor ditemukan${j.total > j.limit ? `, ${j.limit} pertama ditampilkan — perjelas kata kunci` : ""}</p>
+        <div class="tablewrap"><table class="dtable as-table"><thead><tr><th>Nama asesor</th><th>No. registrasi</th><th>Domisili</th><th>LSP</th></tr></thead><tbody>
+        ${j.results.map((p) => `<tr><td class="nm">${esc(p.nama)}</td><td class="mono">${esc(p.noreg)}</td><td>${esc(p.domisili)}</td>
+          <td>${p.lsp.map((l) => `<button type="button" class="lsp-chip" data-slug="${esc(l.slug)}">${esc(l.nama)}</button>`).join("")}</td></tr>`).join("")}
+        </tbody></table></div>`;
+    } catch (e) { if (my === asReq) box.innerHTML = `<p class="muted-s">Pencarian gagal. Periksa koneksi lalu coba lagi.</p>`; }
+  }
+
   function closeDetail() { $("#drawer").classList.remove("open"); $("#drawer").setAttribute("aria-hidden", "true"); }
   function focusMarker(id, scroll = true) {
     const m = markersById[id];
@@ -409,10 +520,31 @@
     cluster.zoomToShowLayer(m, () => m.openPopup());
   }
 
+  // ---------------- skema: saran & keterangan ----------------
+  function buildSkemaHint(rows) {
+    const hint = $("#skemaHint"), list = $("#skemaSuggest");
+    if (!SKEMA_READY) {
+      hint.textContent = "Daftar skema belum diambil. Jalankan crawl nasional di halaman Update data.";
+      list.innerHTML = ""; return;
+    }
+    const q = ($("#fSkema").value || "").trim();
+    const toks = skTokens(q);
+    if (!toks.length) {
+      hint.textContent = `${nf.format(SKEMA_INDEX.length)} nama skema dari ${nf.format(DATA.filter((d) => d.skema && d.skema.length).length)} LSP. Ketik kata kunci untuk memfilter peta.`;
+      list.innerHTML = ""; return;
+    }
+    hint.textContent = S.skema ? `${nf.format(rows.length)} LSP memiliki skema yang cocok dengan semua kata kunci.` : "";
+    const sug = SKEMA_INDEX.filter((x) => toks.every((t) => x.k.includes(t))).sort((a, b) => b.n - a.n).slice(0, 6);
+    list.innerHTML = sug.length && !(sug.length === 1 && sug[0].k === q.toLowerCase())
+      ? sug.map((x) => `<li><button type="button" data-sk="${esc(x.name)}" title="${esc(x.name)}"><span>${esc(x.name)}</span><small>${nf.format(x.n)} LSP</small></button></li>`).join("")
+      : (sug.length ? "" : `<li class="none">Tidak ada skema yang cocok.</li>`);
+  }
+
   // ---------------- render ----------------
   function render() {
     const rows = filtered();
     buildPulauTabs(); buildRegionSelects(); buildChecks(); buildPresets(); buildChips();
+    buildSkemaHint(rows);
     buildKpis(rows); buildProvList(rows); updateMap(rows); buildCharts(rows); buildTable(rows);
   }
   function setPulau(p) {
@@ -433,6 +565,7 @@
     parts.push(`Status: ${[...S.status].map(statusLabel).join(", ") || "-"}`);
     if (S.from || S.to) parts.push(`Berakhir: ${S.from ? fmtDate(S.from) : "..."} s.d. ${S.to ? fmtDate(S.to) : "..."}`);
     if (S.q) parts.push(`Kata kunci: "${S.q}"`);
+    if (S.skema) parts.push(`Skema: "${S.skema}"`);
     return parts;
   }
   const fileStamp = () => isoDate(new Date()).replace(/-/g, "");
@@ -440,7 +573,7 @@
     "No": i + 1, "No. Lisensi": d.noLisensi, "No. SK": d.sk, "Nama LSP": d.nama, "Jenis": d.jenis,
     "Alamat": d.alamat, "Kecamatan": d.kecamatan, "Kabupaten/Kota": d.kabkota, "Provinsi": d.provinsi, "Pulau": d.pulau,
     "Berlaku s.d.": d.tglBerakhir, "Sisa Hari": d.sisa, "Status": statusLabel(d.status), "Status di BNSP": d.statusResmi,
-    "Jml Skema": d.jmlSkema, "Telepon": d.telepon, "Email": d.email, "Website": d.web,
+    "Jml Skema": d.jmlSkema, "Jml Asesor": d.jmlAsesor, "Skema": (d.skema || []).map((x) => x[0]).join("; "), "Telepon": d.telepon, "Email": d.email, "Website": d.web,
     "Latitude": d.lat, "Longitude": d.lng, "Ketepatan Lokasi": AKURASI[d.akurasi] || "", "Halaman BNSP": `https://bnsp.go.id/lsp/${d.slug}`,
   });
 
@@ -463,10 +596,19 @@
     const ws1 = XLSX.utils.aoa_to_sheet(aoa);
     ws1["!cols"] = [{ wch: 42 }, { wch: 22 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }];
     const ws2 = XLSX.utils.json_to_sheet(rows.map(exportRow));
-    ws2["!cols"] = [5, 20, 26, 48, 7, 50, 22, 28, 26, 20, 12, 10, 16, 18, 10, 18, 30, 30, 10, 10, 26, 50].map((w) => ({ wch: w }));
+    ws2["!cols"] = [5, 20, 26, 48, 7, 50, 22, 28, 26, 20, 12, 10, 16, 18, 10, 10, 60, 18, 30, 30, 10, 10, 26, 50].map((w) => ({ wch: w }));
     ws2["!autofilter"] = { ref: ws2["!ref"] };
     XLSX.utils.book_append_sheet(wb, ws2, "Data LSP");
     XLSX.utils.book_append_sheet(wb, ws1, "Ringkasan");
+    // sheet Skema: satu baris per skema per LSP (hanya LSP sesuai filter)
+    const skRows = [];
+    rows.forEach((d) => (d.skema || []).forEach((x) => skRows.push({ "No. Lisensi": d.noLisensi, "Nama LSP": d.nama, "Jenis": d.jenis, "Provinsi": d.provinsi, "Skema": x[0], "Jml Unit": x[1] })));
+    if (skRows.length) {
+      const ws3 = XLSX.utils.json_to_sheet(skRows);
+      ws3["!cols"] = [20, 48, 7, 24, 80, 9].map((w) => ({ wch: w }));
+      ws3["!autofilter"] = { ref: ws3["!ref"] };
+      XLSX.utils.book_append_sheet(wb, ws3, "Skema");
+    }
     XLSX.writeFile(wb, `LSP_BNSP_${fileStamp()}.xlsx`);
     toast(`Excel berisi ${nf.format(rows.length)} LSP sedang diunduh.`);
   }
@@ -573,7 +715,7 @@
     $("#fPresets").addEventListener("click", (e) => { const b = e.target.closest(".preset"); if (b) { applyPreset(b.dataset.k); page = 1; render(); } });
     $("#fFrom").addEventListener("change", (e) => { S.from = e.target.value; S.preset = ""; page = 1; render(); });
     $("#fTo").addEventListener("change", (e) => { S.to = e.target.value; S.preset = ""; page = 1; render(); });
-    $("#btnReset").addEventListener("click", () => { S = initial(); $("#fSearch").value = ""; page = 1; render(); });
+    $("#btnReset").addEventListener("click", () => { S = initial(); $("#fSearch").value = ""; $("#fSkema").value = ""; page = 1; render(); });
     $("#activeChips").addEventListener("click", (e) => { const b = e.target.closest("button[data-k]"); if (b) { clearChip(b.dataset.k); page = 1; render(); } });
     $("#provList").addEventListener("click", (e) => {
       const b = e.target.closest(".prov"); if (!b) return;
@@ -588,9 +730,29 @@
     $("#pager").addEventListener("click", (e) => { const b = e.target.closest("button[data-pg]"); if (b && !b.disabled) { page = +b.dataset.pg; buildTable(filtered()); $("#table").scrollIntoView({ behavior: "smooth", block: "start" }); } });
     $("#map").addEventListener("click", (e) => { const b = e.target.closest("button[data-detail]"); if (b) openDetail(b.dataset.detail, false); });
     $("#btnDrawerClose").addEventListener("click", closeDetail);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDetail(); closeFilters(); } });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("#asesorModal").hidden) return closeAsesorModal(); closeDetail(); closeFilters(); } });
     $("#btnXlsx").addEventListener("click", exportXlsx);
     $("#btnPdf").addEventListener("click", exportPdf);
+    // skema
+    let skT;
+    $("#fSkema").addEventListener("input", (e) => {
+      buildSkemaHint(filtered());
+      clearTimeout(skT); skT = setTimeout(() => { S.skema = e.target.value.trim(); page = 1; render(); }, 300);
+    });
+    $("#skemaSuggest").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-sk]"); if (!b) return;
+      $("#fSkema").value = b.dataset.sk; S.skema = b.dataset.sk; page = 1; render();
+    });
+    // cari asesor
+    $("#btnAsesor").addEventListener("click", openAsesorModal);
+    $("#asesorModal").addEventListener("click", (e) => {
+      if (e.target.closest("[data-close]")) return closeAsesorModal();
+      const chip = e.target.closest(".lsp-chip"); if (!chip) return;
+      const d = DATA.find((x) => x.slug === chip.dataset.slug);
+      if (!d) return toast("LSP ini tidak ada di data peta saat ini.");
+      closeAsesorModal(); openDetail(d.id);
+    });
+    $("#asQuery").addEventListener("input", (e) => { clearTimeout(asT); asT = setTimeout(() => searchAsesor(e.target.value), 300); });
     // mobile filter drawer
     $("#btnFilterOpen").addEventListener("click", () => { $("#sidebar").classList.add("open"); $("#scrim").hidden = false; });
     $("#btnFilterClose").addEventListener("click", closeFilters);
