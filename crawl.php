@@ -20,7 +20,7 @@ $csrf = csrf_token();
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="css/style.css?v=20261125c">
+<link rel="stylesheet" href="css/style.css?v=20261130c">
 </head>
 <body data-csrf="<?= e($csrf) ?>">
 <header class="topbar">
@@ -51,8 +51,15 @@ $csrf = csrf_token();
 <main class="crawl-page">
   <div class="crawl-head">
     <h2>Pembaruan data LSP</h2>
-    <p>bnsp.go.id tidak menyediakan API, jadi data diambil ulang dengan membaca halaman daftar dan detail LSP (crawl).
-       Crawl berjalan di server; halaman ini boleh ditutup.</p>
+    <p>bnsp.go.id tidak menyediakan API, jadi data diambil ulang dengan membaca situs BNSP (crawl).
+       Crawl berjalan di server; halaman ini boleh ditutup. Setiap crawl mengambil:</p>
+    <ul class="crawl-what">
+      <li><b>Daftar LSP</b> seluruh Indonesia (untuk menemukan LSP baru dan yang sudah tidak terdaftar)</li>
+      <li><b>Detail LSP</b>: jenis, no. lisensi &amp; SK, masa berlaku, status, alamat, kontak</li>
+      <li><b>Skema sertifikasi</b> tiap LSP beserta jumlah unit kompetensinya</li>
+      <li><b>Asesor</b> tiap LSP: nama, no. registrasi, domisili</li>
+      <li><b>Titik lokasi</b> dari peta BNSP, lalu wilayah sampai kecamatan</li>
+    </ul>
   </div>
 
   <div class="crawl-grid">
@@ -120,6 +127,6 @@ $csrf = csrf_token();
   </section>
 </main>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="js/crawl.js?v=20261125c"></script>
+<script src="js/crawl.js?v=20261130"></script>
 </body>
 </html>

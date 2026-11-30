@@ -73,12 +73,12 @@
   }
   document.querySelectorAll(".scope-picker").forEach(makePicker);
 
-  // perkiraan durasi: ±1,5 menit membaca seluruh daftar + ±2,5 detail/detik
+  // perkiraan durasi (terukur di server, 30 Nov 2026): ±1 menit daftar + detail & asesor ±250 LSP/menit
   function estimate(n, type) {
     if (n == null) return "Pilih wilayah untuk melihat perkiraan.";
-    const min = Math.max(2, Math.round(1.5 + n / 150));
+    const min = Math.max(2, Math.round(1.5 + n / 250));
     const scopeNote = type === "nasional" ? "" : " Daftar seluruh LSP tetap dibaca untuk menemukan LSP baru.";
-    return `≈ ${nf.format(n)} LSP akan diperiksa · perkiraan ${min} menit.${scopeNote}`;
+    return `≈ ${nf.format(n)} LSP diperiksa (detail, skema, dan asesor) · perkiraan ${min} menit.${scopeNote}`;
   }
   pickers.now.onChange = () => { $("#estNow").textContent = estimate(pickers.now.count(), pickers.now.type()); };
 
@@ -129,7 +129,9 @@
   /* ---------- render ---------- */
   function renderStatus() {
     const s = state.status, q = state.queue, d = state.data;
-    $("#dataInfo").textContent = `Data aktif: ${nf.format(d.total)} LSP · diperbarui ${d.meta.diambil ? new Date(d.meta.diambil + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "–"}` +
+    const c = d.counts;
+    const extra = c ? ` · ${c.lspSkema ? nf.format(c.skema) + " skema" : "skema belum diambil"} · ${c.lspAsesor ? nf.format(c.asesor) + " data asesor" : "asesor belum diambil"}` : "";
+    $("#dataInfo").textContent = `Data aktif: ${nf.format(d.total)} LSP${extra} · diperbarui ${d.meta.diambil ? new Date(d.meta.diambil + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "–"}` +
       (d.meta.crawlTerakhir ? ` (${d.meta.crawlTerakhir.cakupan})` : d.crawled ? "" : " · data awal");
     let h = "";
     if (s.state === "running") {
@@ -173,7 +175,9 @@
     const pill = (r) => ({ berhasil: '<span class="status aktif">Berhasil</span>', gagal: '<span class="status habis">Gagal</span>', dibatalkan: '<span class="status segera">Dibatalkan</span>' }[r] || esc(r));
     $("#historyBody").innerHTML = h.length ? h.map((x) => {
       const st = x.stats;
-      const ch = st ? `<span class="chg"><b>${nf.format(st.baru)}</b> baru · <b>${nf.format(st.diperbarui)}</b> diperbarui · <b>${nf.format(st.dihapus)}</b> dihapus</span>` : `<span class="muted">${esc(x.message)}</span>`;
+      const extra = st && st.asesorTotal != null
+        ? `<small class="by">${st.skemaTotal != null ? nf.format(st.skemaTotal) + " skema · " : ""}${nf.format(st.asesorTotal)} data asesor${st.asesorGagal ? ` · <span class="warn-t">${nf.format(st.asesorGagal)} LSP asesor gagal</span>` : ""}</small>` : "";
+      const ch = st ? `<span class="chg"><b>${nf.format(st.baru)}</b> baru · <b>${nf.format(st.diperbarui)}</b> diperbarui · <b>${nf.format(st.dihapus)}</b> dihapus</span>${extra}` : `<span class="muted">${esc(x.message)}</span>`;
       return `<tr>
         <td class="mono">${fmtTime(x.startedAt)}</td>
         <td><b>${esc(x.label)}</b></td>

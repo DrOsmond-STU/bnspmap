@@ -97,7 +97,7 @@ out([
     'queue' => read_json(crawler_dir() . '/queue.json', []),
     'schedules' => $schedules,
     'history' => array_slice(read_json(crawler_dir() . '/history.json', []), 0, 20),
-    'data' => ['meta' => $sum['meta'], 'total' => $sum['total'], 'updated' => $sum['mtime'], 'crawled' => strpos($sum['file'], '/crawler/') !== false],
+    'data' => ['meta' => $sum['meta'], 'total' => $sum['total'], 'counts' => $sum['counts'] ?? null, 'updated' => $sum['mtime'], 'crawled' => strpos($sum['file'], '/crawler/') !== false],
     'regions' => $sum['regions'],
     'runnerSeen' => $heartbeat,
 ]);

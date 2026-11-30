@@ -321,6 +321,8 @@ a.btn-primary { color: #fff; }
 .crawl-page { max-width: 1280px; margin: 0 auto; padding: 24px var(--gutter-r) 40px var(--gutter); display: flex; flex-direction: column; gap: 20px; }
 .crawl-head h2 { font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
 .crawl-head p { margin: 4px 0 0; color: var(--fg-2); max-width: 75ch; }
+.crawl-what { margin: 6px 0 0; padding-left: 20px; color: var(--fg-2); display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 2px 24px; max-width: 1000px; }
+.warn-t { color: var(--crit-text); font-weight: 600; }
 .crawl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .crawl-status { grid-column: 1 / -1; }
 .crawl-body { padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 12px; }

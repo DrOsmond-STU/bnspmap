@@ -243,12 +243,15 @@ function region_summary(): array
     $file = live_data_file();
     $cache = crawler_dir() . '/regions-cache.json';
     $c = read_json($cache, []);
-    if (($c['file'] ?? '') === $file && ($c['mtime'] ?? 0) === filemtime($file)) {
+    if (($c['v'] ?? 0) === 2 && ($c['file'] ?? '') === $file && ($c['mtime'] ?? 0) === filemtime($file)) {
         return $c;
     }
     [$meta, $rows] = load_dataset($file);
     $reg = [];
+    $sk = ['skema' => 0, 'lspSkema' => 0, 'asesor' => 0, 'lspAsesor' => 0];
     foreach ($rows as $r) {
+        if (isset($r['skema']) && is_array($r['skema'])) { $sk['lspSkema']++; $sk['skema'] += count($r['skema']); }
+        if (isset($r['jmlAsesor'])) { $sk['lspAsesor']++; $sk['asesor'] += (int) $r['jmlAsesor']; }
         $p = $r['provinsi'] ?: 'Belum diketahui';
         $k = $r['kabkota'] ?: 'Belum diketahui';
         $reg[$p][$k] = ($reg[$p][$k] ?? 0) + 1;
@@ -258,7 +261,7 @@ function region_summary(): array
         ksort($ks);
     }
     unset($ks);
-    $c = ['file' => $file, 'mtime' => filemtime($file), 'meta' => $meta, 'total' => count($rows), 'regions' => $reg];
+    $c = ['v' => 2, 'file' => $file, 'mtime' => filemtime($file), 'meta' => $meta, 'total' => count($rows), 'counts' => $sk, 'regions' => $reg];
     write_json($cache, $c);
     return $c;
 }

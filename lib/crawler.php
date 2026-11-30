@@ -488,6 +488,8 @@ final class Crawler
         foreach ($rows as $i => &$r) $r['id'] = $i + 1;
         unset($r);
         $this->stats['total'] = count($rows);
+        $this->stats['skemaTotal'] = 0;
+        foreach ($rows as $r) $this->stats['skemaTotal'] += count($r['skema'] ?? []);
         $this->stats['durasiDetik'] = time() - $t0;
         $keep = [];
         foreach ($rows as $r) if (isset($asesor[$r['slug']])) $keep[$r['slug']] = $asesor[$r['slug']];
