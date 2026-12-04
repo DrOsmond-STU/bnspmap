@@ -20,8 +20,8 @@ class CrawlCancelled extends \RuntimeException {}
 final class Crawler
 {
     const BASE = 'https://bnsp.go.id';
-    const UA = 'Mozilla/5.0 (compatible; bnspmap/1.0; +https://bnspmap.semestateknologiutama.com)';
-    const NOMINATIM_UA = 'bnspmap/1.0 (LSP mapping dashboard; https://bnspmap.semestateknologiutama.com)';
+    const UA = 'Mozilla/5.0 (compatible; bnspmap/1.0; LSP mapping dashboard)';
+    const NOMINATIM_UA = 'bnspmap/1.0 (LSP mapping dashboard)';
     const PLACEHOLDER = [-6.2091, 106.8592];   // titik bawaan BNSP bila LSP belum mengisi lokasi
     const CONCURRENCY = 4;
     const JENIS = ['pertama' => 'P1', 'kesatu' => 'P1', 'kedua' => 'P2', 'ketiga' => 'P3'];
@@ -58,7 +58,7 @@ final class Crawler
      * @param array<string,string> $urls  kunci => url
      * @return array<string,?string>      kunci => isi (null bila gagal; 404 dicatat di $notFound)
      */
-    private function fetchMany(array $urls, string $phase, array &$notFound = [], ?callable $valid = null): array
+    private function fetchMany(array $urls, string $phase, array &$notFound = [], ?callable $valid = null, ?callable $transform = null): array
     {
         $out = [];
         $pending = [];
@@ -100,7 +100,7 @@ final class Crawler
                     $code = 'konten tidak valid';
                 }
                 if ($ok) {
-                    $out[$k] = $body;
+                    $out[$k] = $transform ? $transform($body) : $body;   // diolah langsung, HTML tidak disimpan
                 } elseif ($code === 404) {
                     $out[$k] = null;
                     $notFound[] = $k;
@@ -351,14 +351,17 @@ final class Crawler
         $urls = [];
         for ($p = 2; $p <= $pages; $p++) $urls[(string) $p] = self::BASE . "/lsp?hal=$p";
         $nf = [];
-        $htmls = ['1' => $first] + $this->fetchMany($urls, "Langkah 2/6 · Membaca daftar LSP ($pages halaman)", $nf,
-            function (string $h): bool { return strpos($h, 'Halaman') !== false; });
+        $pageCards = ['1' => self::parseListPage($first)] + $this->fetchMany($urls, "Langkah 2/6 · Membaca daftar LSP ($pages halaman)", $nf,
+            function (string $h): bool { return strpos($h, 'Halaman') !== false; },
+            function (string $h): array { return self::parseListPage($h); });
+        unset($first);
         $cards = [];
         $failedPages = 0;
-        foreach ($htmls as $p => $h) {
-            if ($h === null) { $failedPages++; continue; }
-            foreach (self::parseListPage($h) as $c) $cards[$c['slug']] = $c;
+        foreach ($pageCards as $p => $list) {
+            if ($list === null) { $failedPages++; continue; }
+            foreach ($list as $c) $cards[$c['slug']] = $c;
         }
+        unset($pageCards);
         $this->log("Daftar LSP: $pages halaman, " . count($cards) . " LSP, $failedPages halaman gagal");
         if (!$cards) throw new \RuntimeException('Tidak ada LSP yang terbaca dari daftar (struktur situs BNSP mungkin berubah).');
         $listComplete = $failedPages === 0 && count($cards) >= 0.9 * max(1, count($base));
@@ -380,34 +383,39 @@ final class Crawler
         foreach ($targets as $slug) $durls[$slug] = self::BASE . '/lsp/' . rawurlencode(html_entity_decode($slug, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $notFound = [];
         $details = $this->fetchMany($durls, 'Langkah 3/6 · Mengambil detail LSP', $notFound,
-            function (string $h): bool { return strpos($h, 'Profile LSP') !== false; });
+            function (string $h): bool { return strpos($h, 'Profile LSP') !== false; },
+            function (string $h): array { return self::parseDetail($h); });
         $notFoundSet = array_flip(array_map('strval', $notFound));
         if ($notFound) $this->log('Halaman detail 404 di bnsp.go.id: ' . count($notFound));
 
         // 3b. asesor per LSP (endpoint JSON yang dipakai halaman detail BNSP)
         $aurls = [];
         foreach ($targets as $slug) {
-            $h = $details[$slug] ?? null;
-            if ($h !== null && preg_match('#/lsp/(\d+)/asesors#', $h, $m)) {
-                $aurls[$slug] = self::BASE . '/lsp/' . $m[1] . '/asesors';
+            $id = $details[$slug]['sisfoId'] ?? null;
+            if ($id) {
+                $aurls[$slug] = self::BASE . '/lsp/' . $id . '/asesors';
             }
         }
         $anf = [];
         $araw = $aurls ? $this->fetchMany($aurls, 'Langkah 4/6 · Mengambil data asesor', $anf,
-            function (string $b): bool { $j = json_decode($b, true); return is_array($j) && isset($j['asesors']) && is_array($j['asesors']); }) : [];
+            function (string $b): bool { $j = json_decode($b, true); return is_array($j) && isset($j['asesors']) && is_array($j['asesors']); },
+            function (string $b): array {
+                $list = [];
+                foreach (json_decode($b, true)['asesors'] as $a) {
+                    $list[] = [trim((string) ($a['nama'] ?? '')), trim((string) ($a['noreg'] ?? '')), trim((string) ($a['alamat'] ?? ''))];
+                }
+                return $list;
+            }) : [];
         $asesor = $baseAsesor;
         foreach ($aurls as $slug => $u) {
-            $b = $araw[$slug] ?? null;
-            if ($b === null) {
+            $list = $araw[$slug] ?? null;
+            if ($list === null) {
                 $this->stats['asesorGagal']++;
                 continue;   // gagal: pertahankan daftar lama (bila ada)
             }
-            $list = [];
-            foreach (json_decode($b, true)['asesors'] as $a) {
-                $list[] = [trim((string) ($a['nama'] ?? '')), trim((string) ($a['noreg'] ?? '')), trim((string) ($a['alamat'] ?? ''))];
-            }
             $asesor[$slug] = $list;
         }
+        unset($araw);
         $this->log('Data asesor: ' . count($aurls) . ' LSP diminta, ' . $this->stats['asesorGagal'] . ' gagal');
 
         // 3. indeks peta
@@ -432,17 +440,16 @@ final class Crawler
             }
             $n++;
             if ($n % 25 === 0) { $this->progress('Langkah 5/6 · Menentukan wilayah', $n, count($targets)); $this->checkCancel(); }
-            $html = $details[$slug] ?? null;
-            if ($html !== null && !isset(self::parseDetail($html)['nama'])) {
-                $html = null;
+            $d = $details[$slug] ?? null;   // sudah diurai saat diunduh
+            if ($d !== null && !isset($d['nama'])) {
+                $d = null;
             }
-            if ($html === null && $old && !isset($notFoundSet[$slug])) {   // gagal sementara: pertahankan data lama
+            if ($d === null && $old && !isset($notFoundSet[$slug])) {   // gagal sementara: pertahankan data lama
                 $this->stats['detailGagal']++;
                 $rows[$slug] = $old;
                 continue;
             }
-            $d = $html !== null ? self::parseDetail($html) : [];
-            $rec = $this->buildRecord($c, $d, $html !== null, $idx, $old, $needGeo);
+            $rec = $this->buildRecord($c, $d ?? [], $d !== null, $idx, $old, $needGeo);
             $rec['jmlAsesor'] = isset($asesor[$slug]) ? count($asesor[$slug]) : ($old['jmlAsesor'] ?? null);
             $rec['diperbarui'] = $today;
             if ($old === null) $this->stats['baru']++;

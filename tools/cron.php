@@ -114,6 +114,7 @@ function run_job(array $job): void
         $s = $res['stats'];
         $log(sprintf('Selesai: %d LSP total, %d baru, %d diperbarui, %d tetap, %d dihapus, %d detail gagal, %d geocoding, %d asesor (%d gagal). Disimpan ke %s',
             $s['total'], $s['baru'], $s['diperbarui'], $s['tetap'], $s['dihapus'], $s['detailGagal'], $s['geocode'], $s['asesorTotal'], $s['asesorGagal'], $file));
+        $log(sprintf('Memori puncak: %.0f MB', memory_get_peak_usage(true) / 1048576));
         $entry += ['finishedAt' => time(), 'result' => 'berhasil', 'stats' => $s, 'message' => ''];
     } catch (CrawlCancelled $e) {
         $log('Dibatalkan. Data tidak diubah.');
