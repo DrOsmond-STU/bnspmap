@@ -2,12 +2,18 @@
 RedirectMatch 404 /\.git
 RedirectMatch 404 ^/(tools|work|docs|lib)/
 RedirectMatch 404 ^/js/lsp-data\.js
-RedirectMatch 404 ^/index\.html$
 <FilesMatch "^(README\.md|\.gitignore|\.htaccess|\.deploy-manifest|php\.ini|auth\.php)$">
   Require all denied
 </FilesMatch>
 Options -Indexes
-DirectoryIndex index.php
+DirectoryIndex index.html index.php
+
+# Halaman pembuka statis boleh di-cache (cache hosting tidak menyimpan redirect login yang no-store)
+<IfModule mod_headers.c>
+  <Files "index.html">
+    Header set Cache-Control "public, max-age=300"
+  </Files>
+</IfModule>
 
 # Paksa HTTPS
 RewriteEngine On
