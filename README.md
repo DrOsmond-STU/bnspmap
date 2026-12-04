@@ -130,6 +130,18 @@ Referensi wilayah `lib/data/*.csv` berasal dari [idn-area-data](https://github.c
 (lisensi ODbL, lihat `lib/data/LICENSE-idn-area-data.md`). Geocoding memakai Nominatim OpenStreetMap
 (© kontributor OpenStreetMap, maks. 1 permintaan/detik).
 
+## Instalasi
+
+| Situs | Cara deploy | Cron crawler (tiap 5 menit) |
+|-------|-------------|-----------------------------|
+| bnspmap.semestateknologiutama.com | Git deployment cPanel (deploy id `99519f7b`) | `/opt/alt/php83/usr/bin/php …/tools/cron.php` |
+| lsp.sertifikapedia.id | `tools/deploy/deploy-codeload.sh` (paket hosting tanpa fitur Git): buat `~/bnspmap-config/deploy.request`, cron menarik kode dari GitHub dalam ≤ 5 menit; log di `~/bnspmap-config/deploy.log` | `/opt/alt/php83/usr/bin/php /home/sertif21/lsp.sertifikapedia.id/tools/cron.php` |
+
+Setiap instalasi punya akun, data, dan jadwal crawl sendiri di `../bnspmap-config/` (di luar folder web).
+Crawler memakai memori ±60 MB (halaman diurai saat diunduh), aman untuk batas 512 MB per proses.
+Halaman `/` adalah `index.html` statis yang boleh di-cache dan langsung membuka `index.php`, karena cache hosting
+bisa menyimpan salinan `/` yang usang bila jawabannya berupa redirect login yang tidak boleh di-cache.
+
 ## Format data
 
 `js/lsp-data.js` berisi `window.LSP_META` dan `window.LSP_DATA`, yaitu array objek seperti:
