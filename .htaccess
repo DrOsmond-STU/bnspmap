@@ -3,7 +3,7 @@ RedirectMatch 404 /\.git
 RedirectMatch 404 ^/(tools|work|docs|lib)/
 RedirectMatch 404 ^/js/lsp-data\.js
 RedirectMatch 404 ^/index\.html$
-<FilesMatch "^(README\.md|\.gitignore|\.htaccess|php\.ini|auth\.php)$">
+<FilesMatch "^(README\.md|\.gitignore|\.htaccess|\.deploy-manifest|php\.ini|auth\.php)$">
   Require all denied
 </FilesMatch>
 Options -Indexes
