@@ -19,7 +19,7 @@ $csrf = csrf_token();
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.css">
-<link rel="stylesheet" href="css/style.css?v=20261130b">
+<link rel="stylesheet" href="css/style.css?v=20261210">
 </head>
 <body>
 <header class="topbar">
@@ -93,16 +93,6 @@ $csrf = csrf_token();
     </div>
 
     <div class="fgroup">
-      <label class="flabel" for="fSkema">Skema sertifikasi</label>
-      <div class="search">
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-        <input id="fSkema" type="search" placeholder="mis. bahasa jepang, operator alat berat" autocomplete="off" aria-describedby="skemaHint">
-      </div>
-      <ul class="sk-suggest" id="skemaSuggest" aria-label="Saran skema"></ul>
-      <p class="hint" id="skemaHint"></p>
-    </div>
-
-    <div class="fgroup">
       <span class="flabel">Wilayah</span>
       <label class="fsub" for="fProv">Provinsi</label>
       <select id="fProv"></select>
@@ -133,6 +123,18 @@ $csrf = csrf_token();
 
   <!-- ============ KONTEN ============ -->
   <main class="content">
+    <section class="skbar" aria-labelledby="skbarTitle">
+      <label id="skbarTitle" class="skbar-label" for="fSkema">Cari LSP berdasarkan skema sertifikasi</label>
+      <div class="skbar-box">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 4h11l3 3v13H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <input id="fSkema" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="skemaSuggest"
+               placeholder="Ketik nama skema BNSP, mis. operator alat berat, bahasa jepang, barista" autocomplete="off">
+        <ul class="sk-drop" id="skemaSuggest" role="listbox" aria-label="Saran skema" hidden></ul>
+      </div>
+      <p class="hint" id="skemaHint"></p>
+      <div class="sk-result" id="skemaResult" aria-live="polite" hidden></div>
+    </section>
+
     <div class="chips" id="activeChips" aria-live="polite"></div>
 
     <section class="kpis" id="kpis" aria-label="Ringkasan"></section>
@@ -243,6 +245,6 @@ $csrf = csrf_token();
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jspdf.plugin.autotable.min.js"></script>
 <script src="data.php?v=<?= filemtime(live_data_file()) ?>"></script>
-<script src="js/app.js?v=20261130"></script>
+<script src="js/app.js?v=20261210"></script>
 </body>
 </html>

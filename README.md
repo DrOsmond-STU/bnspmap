@@ -20,9 +20,11 @@ Peta dasar (OpenStreetMap) dan font memerlukan koneksi internet.
 
 ## Skema dan asesor
 
-- **Filter skema** (panel kiri, "Skema sertifikasi"): ketik kata kunci, mis. *bahasa jepang* atau *operator alat berat*.
-  Peta, angka, grafik, dan tabel hanya menampilkan LSP yang punya skema berisi semua kata kunci; saran nama skema
-  muncul di bawah kotak isian, dan skema yang cocok tampil di bawah nama LSP pada tabel.
+- **Cari LSP berdasarkan skema** (kotak besar di atas dashboard): ketik nama skema BNSP, mis. *barista*,
+  *bahasa jepang*, atau *operator alat berat*. Saran berisi nama skema persis beserta jumlah LSP-nya; pilih salah satu
+  (klik / panah + Enter) untuk LSP dengan skema itu persis, atau tekan Enter untuk semua skema yang mengandung kata kunci.
+  Peta, angka, grafik, dan tabel ikut tersaring; ringkasan menampilkan jumlah LSP, sebaran provinsi, dan jenis, serta
+  tombol LSP langsung bila hasilnya ≤ 12. Skema yang cocok tampil di bawah nama LSP pada tabel dan disorot di panel detail.
 - **Detail LSP**: daftar lengkap skema (dengan jumlah unit kompetensi) dan daftar asesor (nama, no. registrasi, domisili),
   masing-masing bisa disaring bila panjang.
 - **Cari asesor** (tombol di header): cari berdasarkan nama, nomor registrasi (MET.…), atau kota domisili; hasilnya

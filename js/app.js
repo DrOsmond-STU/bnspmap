@@ -28,6 +28,9 @@
   const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+  // nama skema dinormalkan: huruf kecil, tanda baca jadi spasi (mis. "Barista - Level 2" = "barista level 2")
+  function skNorm(x) { return String(x).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+
   // Lengkapi field turunan: sisa masa berlaku, status, label wilayah yang belum diketahui
   DATA.forEach((d) => {
     d.pulau = d.pulau || UNKNOWN;
@@ -46,7 +49,7 @@
     if (/tidak aktif/i.test(d.statusResmi || "")) d.status = "habis";
     d._search = `${d.nama} ${d.noLisensi} ${d.alamat} ${d.kecamatan} ${d.kabkota} ${d.provinsi}`.toLowerCase();
     d.skema = Array.isArray(d.skema) ? d.skema : null;   // null = belum diambil crawler
-    d._sk = d.skema ? d.skema.map((x) => String(x[0]).toLowerCase()) : [];
+    d._sk = d.skema ? d.skema.map((x) => skNorm(x[0])) : [];
   });
   // indeks nama skema unik -> jumlah LSP (untuk saran pencarian)
   const SKEMA_INDEX = (() => {
@@ -54,7 +57,7 @@
     DATA.forEach((d) => {
       const seen = new Set();
       (d.skema || []).forEach(([name]) => {
-        const k = String(name).toLowerCase().replace(/\s+/g, " ").trim();
+        const k = skNorm(name);
         if (seen.has(k)) return; seen.add(k);
         const e = m.get(k); if (e) e.n++; else m.set(k, { name: String(name).replace(/\s+/g, " ").trim(), n: 1 });
       });
@@ -62,8 +65,14 @@
     return [...m.entries()].map(([k, v]) => ({ k, name: v.name, n: v.n }));
   })();
   const SKEMA_READY = DATA.some((d) => d.skema !== null);
-  const skTokens = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
+  const skTokens = (q) => skNorm(q).split(" ").filter(Boolean);
   const skemaHits = (d, toks) => d._sk.reduce((acc, nm, i) => (toks.every((t) => nm.includes(t)) ? (acc.push(i), acc) : acc), []);
+  // skema yang cocok dengan filter aktif: nama persis (dipilih dari saran) atau semua kata kunci
+  const skemaHitsS = (d) => {
+    if (!S.skema) return [];
+    if (S.skemaExact) { const k = skNorm(S.skema); return d._sk.reduce((acc, nm, i) => (nm === k ? (acc.push(i), acc) : acc), []); }
+    return skemaHits(d, skTokens(S.skema));
+  };
 
   const provToPulau = {};
   DATA.forEach((d) => (provToPulau[d.provinsi] = d.pulau));
@@ -71,7 +80,7 @@
 
   // ---------------- state ----------------
   const initial = () => ({
-    q: "", skema: "", pulau: "", provinsi: "", kabkota: "", kecamatan: "",
+    q: "", skema: "", skemaExact: false, pulau: "", provinsi: "", kabkota: "", kecamatan: "",
     jenis: new Set(["P1", "P2", "P3"]),
     status: new Set(["aktif", "segera", "habis"]),
     from: "", to: "", preset: "",
@@ -81,7 +90,7 @@
 
   function matches(d, skip) {
     if (skip !== "q" && S.q && !d._search.includes(S.q)) return false;
-    if (skip !== "skema" && S.skema && !skemaHits(d, skTokens(S.skema)).length) return false;
+    if (skip !== "skema" && S.skema && !skemaHitsS(d).length) return false;
     if (skip !== "pulau" && S.pulau && d.pulau !== S.pulau) return false;
     if (skip !== "provinsi" && S.provinsi && d.provinsi !== S.provinsi) return false;
     if (skip !== "provinsi" && S.kabkota && d.kabkota !== S.kabkota) return false;
@@ -174,7 +183,7 @@
   function buildChips() {
     const chips = [];
     if (S.q) chips.push(["q", `Cari: "${S.q}"`]);
-    if (S.skema) chips.push(["skema", `Skema: "${S.skema}"`]);
+    if (S.skema) chips.push(["skema", S.skemaExact ? `Skema: ${S.skema}` : `Skema berisi "${S.skema}"`]);
     if (S.pulau) chips.push(["pulau", `Pulau: ${S.pulau}`]);
     if (S.provinsi) chips.push(["provinsi", `Provinsi: ${S.provinsi}`]);
     if (S.kabkota) chips.push(["kabkota", S.kabkota]);
@@ -186,7 +195,7 @@
   }
   function clearChip(k) {
     if (k === "q") { S.q = ""; $("#fSearch").value = ""; }
-    else if (k === "skema") { S.skema = ""; $("#fSkema").value = ""; }
+    else if (k === "skema") { S.skema = ""; S.skemaExact = false; $("#fSkema").value = ""; }
     else if (k === "pulau") { S.pulau = ""; S.provinsi = S.kabkota = S.kecamatan = ""; }
     else if (k === "provinsi") { S.provinsi = S.kabkota = S.kecamatan = ""; }
     else if (k === "kabkota") { S.kabkota = S.kecamatan = ""; }
@@ -361,7 +370,7 @@
   }
   function skemaMatchNote(d) {
     if (!S.skema) return "";
-    const hits = skemaHits(d, skTokens(S.skema));
+    const hits = skemaHitsS(d);
     if (!hits.length) return "";
     return `<small class="sk-match">Skema: ${esc(d.skema[hits[0]][0])}${hits.length > 1 ? ` (+${hits.length - 1})` : ""}</small>`;
   }
@@ -455,7 +464,7 @@
   function skemaSection(d) {
     const head = `<h3>Skema sertifikasi <span class="cnt">${d.skema ? nf.format(d.skema.length) : (d.jmlSkema != null ? nf.format(d.jmlSkema) : "")}</span></h3>`;
     if (!d.skema) return `<section class="dsec" id="dSkema">${head}<p class="muted-s">Daftar skema belum diambil untuk LSP ini. Jalankan crawl di halaman Update data.</p></section>`;
-    const toks = skTokens(S.skema), hits = new Set(S.skema ? skemaHits(d, toks) : []);
+    const hits = new Set(skemaHitsS(d));
     const items = d.skema.map((x, i) => ({ name: x[0], units: x[1], hit: hits.has(i) })).sort((a, b) => b.hit - a.hit);
     return `<section class="dsec" id="dSkema">${head}${listHtml(items,
       (x) => `<span class="sk-name${x.hit ? " hit" : ""}">${esc(x.name)}</span>${x.units != null ? `<span class="sk-unit">${x.units} unit</span>` : ""}`,
@@ -521,24 +530,61 @@
   }
 
   // ---------------- skema: saran & keterangan ----------------
+  // ringkasan di bawah kotak cari skema
   function buildSkemaHint(rows) {
-    const hint = $("#skemaHint"), list = $("#skemaSuggest");
+    const hint = $("#skemaHint"), box = $("#skemaResult");
     if (!SKEMA_READY) {
       hint.textContent = "Daftar skema belum diambil. Jalankan crawl nasional di halaman Update data.";
-      list.innerHTML = ""; return;
+      box.hidden = true; return;
     }
-    const q = ($("#fSkema").value || "").trim();
-    const toks = skTokens(q);
-    if (!toks.length) {
-      hint.textContent = `${nf.format(SKEMA_INDEX.length)} nama skema dari ${nf.format(DATA.filter((d) => d.skema && d.skema.length).length)} LSP. Ketik kata kunci untuk memfilter peta.`;
-      list.innerHTML = ""; return;
+    if (!S.skema) {
+      hint.textContent = `${nf.format(SKEMA_INDEX.length)} nama skema dari ${nf.format(DATA.filter((d) => d.skema && d.skema.length).length)} LSP di bnsp.go.id. Pilih dari saran untuk skema persis, atau tekan Enter untuk mencari semua skema yang mengandung kata kunci.`;
+      box.hidden = true; return;
     }
-    hint.textContent = S.skema ? `${nf.format(rows.length)} LSP memiliki skema yang cocok dengan semua kata kunci.` : "";
-    const sug = SKEMA_INDEX.filter((x) => toks.every((t) => x.k.includes(t))).sort((a, b) => b.n - a.n).slice(0, 6);
-    list.innerHTML = sug.length && !(sug.length === 1 && sug[0].k === q.toLowerCase())
-      ? sug.map((x) => `<li><button type="button" data-sk="${esc(x.name)}" title="${esc(x.name)}"><span>${esc(x.name)}</span><small>${nf.format(x.n)} LSP</small></button></li>`).join("")
-      : (sug.length ? "" : `<li class="none">Tidak ada skema yang cocok.</li>`);
+    hint.textContent = "";
+    const prov = new Set(rows.filter((d) => d.provinsi !== UNKNOWN).map((d) => d.provinsi)).size;
+    const j = countBy(rows, "jenis");
+    const what = S.skemaExact ? `skema <b>${esc(S.skema)}</b>` : `skema yang mengandung <b>“${esc(S.skema)}”</b>`;
+    box.innerHTML = rows.length
+      ? `<p><b class="big">${nf.format(rows.length)} LSP</b> memiliki ${what}${prov ? `, tersebar di ${nf.format(prov)} provinsi` : ""}
+          <span class="sk-jenis">${JENIS.map((x) => `<span><i class="dot" style="background:var(--${x.k.toLowerCase()})"></i>${x.k} ${nf.format(j[x.k] || 0)}</span>`).join("")}</span></p>
+         ${rows.length <= 12 ? `<div class="sk-lsp">${rows.slice().sort((a, b) => a.nama.localeCompare(b.nama, "id")).map((d) => `<button type="button" class="lsp-chip" data-id="${d.id}">${esc(d.nama)}<small>${esc(d.provinsi !== UNKNOWN ? d.provinsi : "")}</small></button>`).join("")}</div>` : ""}
+         <div class="sk-actions"><button type="button" class="link-btn" data-act="list">Lihat daftar LSP ↓</button><button type="button" class="link-btn" data-act="clear">Hapus filter skema</button></div>`
+      : `<p>Tidak ada LSP dengan ${what} pada filter saat ini. Coba kata kunci lain atau longgarkan filter wilayah/jenis/masa berlaku.</p>
+         <div class="sk-actions"><button type="button" class="link-btn" data-act="clear">Hapus filter skema</button></div>`;
+    box.hidden = false;
   }
+
+  // dropdown saran skema (combobox)
+  let skActive = -1, skItems = [];
+  function renderSkemaSuggest() {
+    const input = $("#fSkema"), list = $("#skemaSuggest");
+    const toks = skTokens(input.value || "");
+    if (!SKEMA_READY || !toks.length) { closeSkemaSuggest(); return; }
+    const matched = SKEMA_INDEX.filter((x) => toks.every((t) => x.k.includes(t)));
+    skItems = matched.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "id")).slice(0, 8);
+    const totalLsp = new Set(); DATA.forEach((d) => { if (skemaHits(d, toks).length) totalLsp.add(d.id); });
+    skActive = -1;
+    list.innerHTML = (skItems.length
+      ? skItems.map((x, i) => `<li role="option" id="skopt${i}" data-i="${i}" aria-selected="false"><span class="nm">${hl(x.name, toks)}</span><small>${nf.format(x.n)} LSP</small></li>`).join("")
+      : `<li class="none" role="option" aria-disabled="true">Tidak ada skema BNSP yang cocok.</li>`)
+      + (matched.length ? `<li class="all" role="option" id="skoptAll" data-i="all" aria-selected="false">Semua skema yang mengandung “${esc(input.value.trim())}” <small>${nf.format(matched.length)} skema · ${nf.format(totalLsp.size)} LSP · Enter</small></li>` : "");
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  }
+  function hl(name, toks) {
+    let out = esc(name);
+    toks.forEach((t) => { if (t.length > 1) out = out.replace(new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig"), "<mark>$1</mark>"); });
+    return out;
+  }
+  function closeSkemaSuggest() { $("#skemaSuggest").hidden = true; $("#fSkema").setAttribute("aria-expanded", "false"); skActive = -1; }
+  function applySkema(value, exact) {
+    clearTimeout(skT);
+    S.skema = value.trim(); S.skemaExact = !!exact && !!S.skema;
+    $("#fSkema").value = S.skema;
+    closeSkemaSuggest(); page = 1; render();
+  }
+  let skT;
 
   // ---------------- render ----------------
   function render() {
@@ -565,7 +611,7 @@
     parts.push(`Status: ${[...S.status].map(statusLabel).join(", ") || "-"}`);
     if (S.from || S.to) parts.push(`Berakhir: ${S.from ? fmtDate(S.from) : "..."} s.d. ${S.to ? fmtDate(S.to) : "..."}`);
     if (S.q) parts.push(`Kata kunci: "${S.q}"`);
-    if (S.skema) parts.push(`Skema: "${S.skema}"`);
+    if (S.skema) parts.push(S.skemaExact ? `Skema: ${S.skema}` : `Skema berisi: "${S.skema}"`);
     return parts;
   }
   const fileStamp = () => isoDate(new Date()).replace(/-/g, "");
@@ -715,7 +761,7 @@
     $("#fPresets").addEventListener("click", (e) => { const b = e.target.closest(".preset"); if (b) { applyPreset(b.dataset.k); page = 1; render(); } });
     $("#fFrom").addEventListener("change", (e) => { S.from = e.target.value; S.preset = ""; page = 1; render(); });
     $("#fTo").addEventListener("change", (e) => { S.to = e.target.value; S.preset = ""; page = 1; render(); });
-    $("#btnReset").addEventListener("click", () => { S = initial(); $("#fSearch").value = ""; $("#fSkema").value = ""; page = 1; render(); });
+    $("#btnReset").addEventListener("click", () => { S = initial(); $("#fSearch").value = ""; $("#fSkema").value = ""; closeSkemaSuggest(); page = 1; render(); });
     $("#activeChips").addEventListener("click", (e) => { const b = e.target.closest("button[data-k]"); if (b) { clearChip(b.dataset.k); page = 1; render(); } });
     $("#provList").addEventListener("click", (e) => {
       const b = e.target.closest(".prov"); if (!b) return;
@@ -734,14 +780,43 @@
     $("#btnXlsx").addEventListener("click", exportXlsx);
     $("#btnPdf").addEventListener("click", exportPdf);
     // skema
-    let skT;
-    $("#fSkema").addEventListener("input", (e) => {
-      buildSkemaHint(filtered());
-      clearTimeout(skT); skT = setTimeout(() => { S.skema = e.target.value.trim(); page = 1; render(); }, 300);
+    const skInput = $("#fSkema"), skList = $("#skemaSuggest");
+    skInput.addEventListener("input", () => {
+      renderSkemaSuggest();
+      // filter langsung saat mengetik (mode kata kunci); dikosongkan = filter dilepas
+      clearTimeout(skT); skT = setTimeout(() => { S.skema = skInput.value.trim(); S.skemaExact = false; page = 1; render(); }, 450);
     });
-    $("#skemaSuggest").addEventListener("click", (e) => {
-      const b = e.target.closest("button[data-sk]"); if (!b) return;
-      $("#fSkema").value = b.dataset.sk; S.skema = b.dataset.sk; page = 1; render();
+    skInput.addEventListener("focus", () => { if (skInput.value.trim() && !S.skemaExact) renderSkemaSuggest(); });
+    skInput.addEventListener("keydown", (e) => {
+      const opts = [...skList.querySelectorAll("li[data-i]")];
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (skList.hidden) renderSkemaSuggest();
+        if (!opts.length) return;
+        e.preventDefault();
+        skActive = (skActive + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length;
+        opts.forEach((li, i) => li.setAttribute("aria-selected", String(i === skActive)));
+        skInput.setAttribute("aria-activedescendant", opts[skActive].id);
+        opts[skActive].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const li = skActive >= 0 ? opts[skActive] : null;
+        if (li && li.dataset.i !== "all") applySkema(skItems[+li.dataset.i].name, true);
+        else applySkema(skInput.value, false);
+      } else if (e.key === "Escape") {
+        if (!skList.hidden) { e.stopPropagation(); closeSkemaSuggest(); }
+      }
+    });
+    skList.addEventListener("mousedown", (e) => e.preventDefault());   // jaga fokus di input
+    skList.addEventListener("click", (e) => {
+      const li = e.target.closest("li[data-i]"); if (!li) return;
+      if (li.dataset.i === "all") applySkema(skInput.value, false); else applySkema(skItems[+li.dataset.i].name, true);
+    });
+    skInput.addEventListener("blur", () => setTimeout(closeSkemaSuggest, 150));
+    $("#skemaResult").addEventListener("click", (e) => {
+      const chip = e.target.closest(".lsp-chip"); if (chip) return openDetail(chip.dataset.id);
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      if (b.dataset.act === "clear") applySkema("", false);
+      else $(".tablecard").scrollIntoView({ behavior: "smooth", block: "start" });
     });
     // cari asesor
     $("#btnAsesor").addEventListener("click", openAsesorModal);

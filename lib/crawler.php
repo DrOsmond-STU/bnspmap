@@ -184,7 +184,15 @@ final class Crawler
     private static function clean(string $x): string
     {
         $x = html_entity_decode(preg_replace('/<[^>]+>/', ' ', $x), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        return trim(preg_replace('/[\s\x{00A0}]+/u', ' ', $x));
+        return trim(preg_replace('/[\s\x{00A0}]+/u', ' ', self::fixMojibake($x)));
+    }
+
+    /** Perbaiki teks UTF-8 yang terbaca dua kali sebagai Windows-1252 (mis. "â€“" -> "–"), seperti pada sebagian data BNSP. */
+    public static function fixMojibake(string $s): string
+    {
+        if (!preg_match('/(?:Ã.|Â.|â€)/u', $s) || !function_exists('mb_convert_encoding')) return $s;
+        $fixed = @mb_convert_encoding($s, 'Windows-1252', 'UTF-8');
+        return ($fixed !== false && mb_check_encoding($fixed, 'UTF-8') && !preg_match('/(?:Ã.|â€)/u', $fixed)) ? $fixed : $s;
     }
 
     private static function textLines(string $html): array
